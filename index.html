@@ -25,7 +25,7 @@ body.live .tools{justify-content:flex-end}body.pov .tools{justify-content:space-
 #free:not(.ready):before{color:#e4bd8c}.free #prep{display:none}
 </style></head>
 <body><header><div><strong>Москва-Сити</strong><small>LIVE / 360°</small></div><div class="switch"><button id="mode" class="selected">Галерея</button><button id="free">Живой город</button></div><button id="download">Сохранить кадр ↓</button></header>
-<div id="live"><select id="view" aria-label="Режим камеры"><option value="orbit">Панорама</option><option value="tour">Между башнями</option><option value="walk">Прогулка</option><option value="fly">Свободный полёт</option><option value="room">Внутри башни</option></select>
+<div id="live"><select id="view" aria-label="Режим камеры"><option value="orbit">Панорама</option><option value="tour">Между башнями</option><option value="walk">Прогулка</option><option value="drive">Рядом с машиной</option><option value="fly">Свободный полёт</option><option value="room">Внутри башни</option></select>
 <select id="room" aria-label="Интерьер" hidden><option>Гостиная</option><option>Кабинет</option><option>Пентхаус</option></select>
 <select id="weather" aria-label="Погода"><option>Ясно</option><option>Дождь</option><option>Снег</option><option>Туман</option></select>
 <select id="cycle" aria-label="Смена суток"><option>Вручную</option><option>Время Москвы</option><option>Сутки за минуту</option></select>
@@ -40,7 +40,7 @@ let free=false,active=0,zoom=1,cam=views[0].slice(),current=0,player=0,gpu,waiti
 const notify=t=>{clearTimeout(timer);$('#note').textContent=t;if(t)timer=setTimeout(()=>$('#note').textContent='',4100)}
 let kind='orbit',hour=17+50/60,wx=0,prev=0,raf=0,startX,startY,dragged=false,prevKind='orbit'
 const sel=$('#view'),interior=$('#room'),weather=$('#weather'),cycle=$('#cycle'),slider=$('#hr')
-const hints={orbit:'Вращай мышкой · Нажми на окно башни, чтобы войти',tour:'Автополёт между башнями · Полный круг за 47 секунд',walk:'↑ / W — вперёд · ← → — вбок · Потяни для поворота',fly:'W A S D — полёт · E / Q — высота · Shift — ускорение',room:'Мышь для обзора · W A S D для движения · Esc для выхода'}
+const hints={drive:'Камера следует за машиной · Колесо или щипок для масштаба',orbit:'Вращай мышкой · Нажми на окно башни, чтобы войти',tour:'Автополёт между башнями · Полный круг за 47 секунд',walk:'↑ / W — вперёд · ← → — вбок · Потяни для поворота',fly:'W A S D — полёт · E / Q — высота · Shift — ускорение',room:'Мышь для обзора · W A S D для движения · Esc для выхода'}
 function setView(k,j=0){
  if(!gpu)return
  if(k==='room'&&kind!=='room')prevKind=kind
@@ -67,7 +67,7 @@ let samples=0,spent=0;function tick(t){
  if($('#time').textContent!==time)$('#time').textContent=time
  try{
  let state=gpu.draw(...cam,dt,hour,wx)
- if(state){const label=kind==='tour'?Math.floor(100*state.progress/47)+'%':Math.round(state.height)+' м';if($('#pos').textContent!==label)$('#pos').textContent=label}
+ if(state){const label=kind==='drive'?'58 км/ч':kind==='tour'?Math.floor(100*state.progress/47)+'%':Math.round(state.height)+' м';if($('#pos').textContent!==label)$('#pos').textContent=label}
  }catch(e){console.error(e);return fallback()}
  raf=requestAnimationFrame(tick)
 }
@@ -159,7 +159,7 @@ function pump(){
 const paint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))
 async function buildCity(){
  progress('Загружаем 3D-модель',1)
- if(!window.studio)await loadScript('city-v2.js')
+ if(!window.studio)await loadScript('city-cars.js')
  progress('Готовим здания и текстуры',2)
  await paint()
  const model=await window.studio($('canvas'))
@@ -241,7 +241,7 @@ $('#play').onclick=()=>{openWhenReady=false;if(player){stop();target='';show();r
 function move(dx,dy,k){openWhenReady=false;
  stop();if(!free){zoom=cl(zoom*k,.78,3);if(dx){angle-=dx*360/Math.max(520,stage.clientWidth);active=-1;mark()}show()}
  else{
- if(kind!=='orbit'){if(k!==1)gpu.zoom(k);if(kind!=='tour')gpu.look(dx*4/stage.clientWidth,dy*2.35/stage.clientHeight);return}
+ if(kind!=='orbit'){if(k!==1)gpu.zoom(k);if(kind!=='tour'&&kind!=='drive')gpu.look(dx*4/stage.clientWidth,dy*2.35/stage.clientHeight);return}
  cam[0]-=dx*5/stage.clientWidth;cam[2]=cl(cam[2]/k,625,2200)
  cam[1]=cl(cam[1]+dy*1.65/stage.clientHeight,Math.asin((26-cam[3])/cam[2]),1.49)
  active=-1;mark()
@@ -252,7 +252,7 @@ const span=()=>{let [a,b]=pts.values();return Math.max(2,Math.hypot(a[0]-b[0],a[
 stage.onpointermove=e=>{const p=pts.get(e.pointerId);if(!p)return;if(Math.hypot(e.clientX-startX,e.clientY-startY)>5)dragged=true;let before=pts.size>=2?span():0;pts.set(e.pointerId,[e.clientX,e.clientY]);if(before)move(0,0,span()/before);else move(e.clientX-p[0],e.clientY-p[1],1)}
 stage.onpointercancel=stage.onlostpointercapture=e=>pts.delete(e.pointerId)
 stage.onpointerup=e=>{
- if(!pts.delete(e.pointerId)||!free||dragged||kind==='room'||kind==='tour')return
+ if(!pts.delete(e.pointerId)||!free||dragged||kind==='room'||kind==='tour'||kind==='drive')return
  let rect=stage.getBoundingClientRect(),j=gpu.pick((e.clientX-rect.left)*2/rect.width-1,1-(e.clientY-rect.top)*2/rect.height)
  if(j>=0)setView('room',j)
 }
