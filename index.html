@@ -51,7 +51,7 @@ function setView(k,j=0){
 let samples=0,spent=0;function tick(t){
  if(!free)return
  let dt=prev?Math.min(.1,(t-prev)/1000):0;prev=t
- if(dt>0){
+ if(kind==='orbit'){window.cityScale=1;spent=samples=0}else if(dt>0){
  spent+=dt;samples++
  if(samples>=24){
  let scale=window.cityScale||1
@@ -87,7 +87,7 @@ for(let b of all('#pad button')){
 function leave(){cancelAnimationFrame(raf);prev=0;gpu?.stopKeys();document.body.classList.remove('live','pov','fly')}
 function mark(){layers.forEach((v,i)=>v.setAttribute('aria-pressed',String(i===active)))}
 
-let target='',pending=0,settle,turning=false
+let target='',pending=0,settle
 function loadScript(path){
  return new Promise((ok,fail)=>{
  const script=document.createElement('script')
@@ -96,7 +96,7 @@ function loadScript(path){
  })
 }
 const panel=$('#prep'),meter=$('#meter'),label=$('#phase')
-let preparation,frameTask,openWhenReady=false,hideStatus,ready=false
+let preparation,openWhenReady=false,hideStatus,ready=false
 function progress(text,step){
  clearTimeout(hideStatus)
  panel.hidden=false
@@ -105,12 +105,56 @@ function progress(text,step){
  $('#free').classList.toggle('ready',step===4)
  if(step===4||step===0)hideStatus=setTimeout(()=>panel.hidden=true,3200)
 }
-function warm(){
- if(window.cityFrames)return Promise.resolve()
- if(!frameTask)frameTask=loadScript('turn-v2.js').then(()=>{
- if(active<0&&!free){target='';show()}
- }).catch(()=>{frameTask=null})
- return frameTask
+const frames=new Map(),busy=new Set(),attempts=new Map()
+const wrap=i=>(i+72)%72
+const distance=(a,b)=>Math.min(wrap(a-b),wrap(b-a))
+let focus=0,painted=-1,direction=1
+function present(){
+ if(free||active>=0||!frames.size||target!==orbit[focus])return
+ let best=frames.has(focus)?focus:-1
+ if(best<0){
+ for(const i of frames.keys())if(best<0||distance(i,focus)<distance(best,focus))best=i
+ }
+ if(best!==painted){
+ pic.src=orbit[best]
+ painted=best
+ }
+ $('#pos').textContent=String(best*5).padStart(3,'0')+'° / 360°'
+}
+function warm(center=Math.round(angle/5)){
+ const next=wrap(center%72)
+ if(next!==focus)direction=wrap(next-focus)<=36?1:-1
+ focus=next
+ present()
+ pump()
+}
+function pump(){
+ if(document.hidden||free)return
+ const limited=navigator.connection?.saveData||/2g/.test(navigator.connection?.effectiveType||'')
+ const order=[focus]
+ for(let n=1;n<=3;n++)order.push(wrap(focus+n*direction),wrap(focus-n*direction))
+ if(!limited){
+ for(const step of [12,6,3])for(let n=0;n<72;n+=step)order.push(n)
+ for(let n=4;n<=36;n++)order.push(wrap(focus+n*direction),wrap(focus-n*direction))
+ }
+ for(const i of order){
+ if(busy.size>=(limited?2:4))break
+ if(frames.has(i)||busy.has(i)||(attempts.get(i)||0)>=2)continue
+ busy.add(i)
+ attempts.set(i,(attempts.get(i)||0)+1)
+ const image=new Image()
+ image.decoding='async'
+ image.fetchPriority=i===focus&&active<0?'high':'low'
+ image.onload=async()=>{
+ if(image.decode)try{await image.decode()}catch{}
+ busy.delete(i)
+ frames.set(i,image)
+ present()
+ pump()
+ }
+ image.onerror=()=>{busy.delete(i);setTimeout(pump,600)}
+ image.src=orbit[i]
+ }
 }
 const paint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))
 async function buildCity(){
@@ -148,7 +192,7 @@ function startBackground(){
  else setTimeout(start,700)
 }
 setTimeout(startBackground,650)
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!ready)startBackground()})
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(!ready)startBackground();if(active<0||frames.size)pump()}})
 function show(){
  if(pending)return
  pending=requestAnimationFrame(()=>{
@@ -166,10 +210,9 @@ function show(){
  image.onerror=()=>{if(target===url)target=''}
  image.src=url
  }
- if(active>=0)return full()
- warm()
- if(window.cityFrames)pic.src=window.cityFrames[idx]
- if(!player||!window.cityFrames)settle=setTimeout(full,window.cityFrames?155:75)
+ if(active>=0){painted=-1;return full()}
+ if(attempts.get(idx)>=2&&!busy.has(idx)&&!frames.has(idx))attempts.delete(idx)
+ warm(idx)
  })
 }
 
@@ -177,7 +220,7 @@ function stop(){if(player){clearInterval(player);target='';show()}player=0;$('#p
 function select(i){openWhenReady=false;stop();active=i;cam=views[i].slice();angle=cam[0]*180/pi;zoom=1;mark();show()}
 layers.forEach((b,i)=>b.onclick=()=>select(i))
 function setMode(state){
- target="";clearTimeout(settle);free=state;if(!state)leave();else document.body.classList.add('live');stage.classList.toggle('free',free);$('#mode').classList.toggle('selected',!free);$('#free').classList.toggle('selected',free)
+ target="";clearTimeout(settle);free=state;if(!state){leave();pump()}else document.body.classList.add('live');stage.classList.toggle('free',free);$('#mode').classList.toggle('selected',!free);$('#free').classList.toggle('selected',free)
  $('#hint').textContent=free?'Потяни вбок для поворота, вверх или вниз для наклона':'Потяни вбок для обзора · Колесо или щипок для масштаба'
 }
 function fallback(){stop();setMode(false);show();notify('Свободная камера требует WebGL 2. Облёт и шесть видов доступны.')}
